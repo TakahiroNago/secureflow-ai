@@ -1,0 +1,7 @@
+# SecureFlow AI — nginx for the development stack and CI (compose.yaml): the nginx service and the ai-egress relay.
+# Versions are pinned; see README "採用バージョン"; keep the tag the same as in docker/nginx/Dockerfile. The official
+# image as it is, plus the fixes Alpine has published since its tag was built (SCA-01). The configuration is mounted
+# by compose. compose.prod.yaml still pulls the tag below as it is for ai-egress until the production images move to
+# GHCR (docs/security-design.md §22).
+FROM nginx:1.30.8-alpine3.24
+RUN apk upgrade --no-cache

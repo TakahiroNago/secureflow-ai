@@ -9,7 +9,7 @@ RUN npm ci --no-audit
 COPY frontend/ ./
 RUN npm run build
 
-FROM nginx:1.30.6-alpine3.24
+FROM nginx:1.30.8-alpine3.24
 COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY docker/nginx/snippets/ /etc/nginx/snippets/
 # Production only: HSTS (there is TLS in front) and the client address from the load balancer's X-Forwarded-For

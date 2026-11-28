@@ -2,13 +2,15 @@
 # Versions are pinned; see README "採用バージョン".
 FROM composer:2.11.1 AS composer
 
-FROM php:8.4.27-fpm-alpine3.24 AS base
+FROM php:8.4.28-fpm-alpine3.24 AS base
 
 ARG UID=1000
 ARG GID=1000
 
-# Runtime libraries + build-only dependencies for PHP extensions
+# The base image's Alpine packages with the fixes Alpine has published since its tag was built (SCA-01), then
+# runtime libraries + build-only dependencies for PHP extensions
 RUN set -eux; \
+    apk upgrade --no-cache; \
     apk add --no-cache libpq icu-libs libzip unzip; \
     apk add --no-cache --virtual .build-deps $PHPIZE_DEPS postgresql-dev icu-dev libzip-dev linux-headers; \
     docker-php-ext-install -j"$(nproc)" pdo_pgsql intl bcmath pcntl zip opcache; \
