@@ -234,6 +234,9 @@ services:
     <<: *hardening
     image: ${COMPOSE_PROJECT_NAME:-secureflow}-nginx:dev
     build: *nginx-build
+    # The image runs nginx as the nginx user (docker/nginx/Dockerfile.base), which needs this to listen on 80.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
     ports:
       - "127.0.0.1:${NGINX_PORT:-8080}:80"
     volumes:

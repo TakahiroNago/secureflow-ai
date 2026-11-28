@@ -4,4 +4,12 @@
 # by compose. compose.prod.yaml still pulls the tag below as it is for ai-egress until the production images move to
 # GHCR (docs/security-design.md §22).
 FROM nginx:1.30.8-alpine3.24
-RUN apk upgrade --no-cache
+# As in docker/nginx/Dockerfile: the whole process runs as the nginx user, not only the workers. nginx writes its pid
+# and cache, so those are the user's; port 80 needs the ip_unprivileged_port_start sysctl of compose.yaml. The "user"
+# directive would only be ignored with a warning. ai-egress brings its own nginx.conf and user (compose.yaml).
+RUN set -eux; \
+    apk upgrade --no-cache; \
+    sed -i '/^user /d' /etc/nginx/nginx.conf; \
+    touch /var/run/nginx.pid; \
+    chown -R nginx:nginx /var/run/nginx.pid /var/cache/nginx
+USER nginx
