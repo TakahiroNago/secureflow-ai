@@ -212,6 +212,8 @@ jobs:
         run: |
           docker build --target prod -t secureflow-php:prod -f docker/php/Dockerfile .
           docker build -t secureflow-web:prod -f docker/nginx/Dockerfile .
+          docker build -t secureflow-postgres:prod docker/postgres
+          docker build -t secureflow-egress:prod -f docker/nginx/Dockerfile.base docker/nginx
 
       - name: Create CI-only .env (random throwaway secrets) with the production variables
         run: |
@@ -219,6 +221,8 @@ jobs:
           cat >> .env <<EOF
           SECUREFLOW_PHP_IMAGE=secureflow-php:prod
           SECUREFLOW_WEB_IMAGE=secureflow-web:prod
+          SECUREFLOW_POSTGRES_IMAGE=secureflow-postgres:prod
+          SECUREFLOW_EGRESS_IMAGE=secureflow-egress:prod
           PUBLIC_HOST=localhost:8080
           TRUSTED_PROXY_CIDR=127.0.0.1/32
           EOF

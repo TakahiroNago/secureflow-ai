@@ -61,9 +61,9 @@ compose.yaml       開発環境／ compose.prod.yaml  公開環境（CI がビ�
 | コンテナ | PHP (fpm, Alpine) | 8.4.28（alpine3.24） | `docker/php/Dockerfile` |
 | | Composer | 2.11.1 | `docker/php/Dockerfile` |
 | | phpredis / PCOV | 6.3.0 / 1.0.12 | `docker/php/Dockerfile` |
-| | PostgreSQL | 18.7（alpine3.24） | `docker/postgres/Dockerfile` / `compose.prod.yaml` |
+| | PostgreSQL | 18.7（alpine3.24） | `docker/postgres/Dockerfile`（本番も同じイメージ） |
 | | Redis | 8.10.3（alpine3.23） | `compose.yaml` |
-| | nginx | 1.30.8（alpine3.24、stable 系） | `docker/nginx/Dockerfile.base` / `docker/nginx/Dockerfile` / `compose.prod.yaml` |
+| | nginx | 1.30.8（alpine3.24、stable 系） | `docker/nginx/Dockerfile.base`（ai-egress も） / `docker/nginx/Dockerfile` |
 | | Node.js | 24.22.2（alpine3.24、LTS） | `compose.yaml` / CI |
 | バックエンド | Laravel Framework | 13.39.0 | `backend/composer.lock` |
 | | Laravel Sanctum | 4.3.3 | 同上 |
@@ -304,7 +304,7 @@ docker compose run --rm --no-deps frontend npm audit
 
 ワークフローの権限は `contents: read` のみ。CI の `.env` は実行ごとに使い捨ての値を生成し、実際の AI API キーは使用しません。
 
-`.github/workflows/release.yml`（タグ `v*`）：本番用イメージをビルドし、Trivy で走査し、`compose.prod.yaml` で起動して同じ検査に合格した後に GHCR（`ghcr.io/takahironago/secureflow-ai/php` と `web`）へ push します（権限は `packages: write` を追加）。ダイジェストはジョブサマリに出ます。AWS の資格情報はどのワークフローにもありません。
+`.github/workflows/release.yml`（タグ `v*`）：本番用の 4 つのイメージをビルドし、Trivy で走査し、`compose.prod.yaml` で起動して同じ検査に合格した後に GHCR（`ghcr.io/takahironago/secureflow-ai/` の `php`、`web`、`postgres`、`egress`）へ push します（権限は `packages: write` を追加）。ダイジェストはジョブサマリに出ます。AWS の資格情報はどのワークフローにもありません。
 
 ## 公開環境（Phase 5）
 
@@ -313,8 +313,10 @@ docker compose run --rm --no-deps frontend npm audit
 ```bash
 docker build --target prod -t secureflow-check-php:prod -f docker/php/Dockerfile .
 docker build -t secureflow-check-web:prod -f docker/nginx/Dockerfile .
+docker build -t secureflow-check-postgres:prod docker/postgres
+docker build -t secureflow-check-egress:prod -f docker/nginx/Dockerfile.base docker/nginx
 sed -i 's/^APP_ENV=.*/APP_ENV=production/' .env   # 本番相当の環境として起動する（AI はモックのまま）
-printf 'SECUREFLOW_PHP_IMAGE=secureflow-check-php:prod\nSECUREFLOW_WEB_IMAGE=secureflow-check-web:prod\nPUBLIC_HOST=localhost:18080\nTRUSTED_PROXY_CIDR=127.0.0.1/32\n' >> .env
+printf 'SECUREFLOW_PHP_IMAGE=secureflow-check-php:prod\nSECUREFLOW_WEB_IMAGE=secureflow-check-web:prod\nSECUREFLOW_POSTGRES_IMAGE=secureflow-check-postgres:prod\nSECUREFLOW_EGRESS_IMAGE=secureflow-check-egress:prod\nPUBLIC_HOST=localhost:18080\nTRUSTED_PROXY_CIDR=127.0.0.1/32\n' >> .env
 docker compose -f compose.prod.yaml up -d --wait && docker compose -f compose.prod.yaml run --rm migrate
 bash scripts/test-prod-stack.sh
 ```

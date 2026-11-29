@@ -28,6 +28,7 @@ for path in ('audit', 'database', 'session', 'ai'):
 
 # What compose.prod.yaml needs besides .env.example (the images by digest, the public host, the load balancer's range).
 PROD_EXTRA = {'SECUREFLOW_PHP_IMAGE': 'php@sha256:0', 'SECUREFLOW_WEB_IMAGE': 'web@sha256:0',
+              'SECUREFLOW_POSTGRES_IMAGE': 'postgres@sha256:0', 'SECUREFLOW_EGRESS_IMAGE': 'egress@sha256:0',
               'APP_URL': 'https://secureflow.example', 'PUBLIC_HOST': 'secureflow.example', 'TRUSTED_PROXY_CIDR': '10.0.0.0/16'}
 
 

@@ -4,8 +4,8 @@
 #   deploy.sh <tag>          e.g. deploy.sh v1.0.0
 #   deploy.sh --rollback     the tag and digests of /etc/secureflow/deployed.previous
 #
-# In order: the environment from the parameter store, the repository at the tag (compose file and scripts), the two
-# images pulled by tag and pinned by digest, a backup, the migrations with the owner role, the services replaced,
+# In order: the environment from the parameter store, the repository at the tag (compose file and scripts), the four
+# images (php, web, postgres, egress) pulled by tag and pinned by digest, a backup, the migrations with the owner role, the services replaced,
 # then scripts/prod/check.sh, and the timers of scripts/prod/systemd are installed and enabled. Each step stops the deploy when it fails, and nothing is replaced before the migration
 # succeeded. A rollback replaces the images with the previous digests and does not touch the database: migrations
 # are forward-only, and a restore (scripts/prod/restore.sh) is a separate decision.
@@ -36,20 +36,22 @@ git -C "$SECUREFLOW_HOME" -c advice.detachedHead=false checkout --quiet "$tag"
 
 log "3/8 the images"
 umask 077
-if [ "$rollback" = true ]; then
-  php_image=$(sed -n 's/^SECUREFLOW_PHP_IMAGE=//p' "$SECUREFLOW_ETC/deployed.previous")
-  web_image=$(sed -n 's/^SECUREFLOW_WEB_IMAGE=//p' "$SECUREFLOW_ETC/deployed.previous")
-  docker pull --quiet "$php_image" > /dev/null
-  docker pull --quiet "$web_image" > /dev/null
-else
-  docker pull --quiet "$REGISTRY/php:$tag" > /dev/null
-  docker pull --quiet "$REGISTRY/web:$tag" > /dev/null
-  php_image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/php:$tag")
-  web_image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/web:$tag")
-fi
-printf 'SECUREFLOW_PHP_IMAGE=%s\nSECUREFLOW_WEB_IMAGE=%s\n' "$php_image" "$web_image" > "$IMAGES_FILE.next"
-log "    php $php_image"
-log "    web $web_image"
+# All four, the relay's too even when it does not run, so that a rollback always has the whole set (IMAGE_VARS, lib.sh).
+images=""
+for var in $IMAGE_VARS; do
+  if [ "$rollback" = true ]; then
+    image=$(sed -n "s/^$var=//p" "$SECUREFLOW_ETC/deployed.previous")
+    [ -n "$image" ] || { log "deployed.previous has no $var"; exit 1; }
+    docker pull --quiet "$image" > /dev/null
+  else
+    docker pull --quiet "$REGISTRY/$(image_name "$var"):$tag" > /dev/null
+    image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$REGISTRY/$(image_name "$var"):$tag")
+  fi
+  images="$images$var=$image
+"
+  log "    $(image_name "$var") $image"
+done
+printf '%s' "$images" > "$IMAGES_FILE.next"
 
 if [ -f "$SECUREFLOW_ETC/deployed" ]; then
   log "4/8 a backup before anything changes"
@@ -71,7 +73,7 @@ log "6/8 the services"
 compose up -d --wait --remove-orphans
 
 if [ -f "$SECUREFLOW_ETC/deployed" ] && [ "$rollback" = false ]; then cp "$SECUREFLOW_ETC/deployed" "$SECUREFLOW_ETC/deployed.previous"; fi
-printf 'TAG=%s\nSECUREFLOW_PHP_IMAGE=%s\nSECUREFLOW_WEB_IMAGE=%s\nDEPLOYED_AT=%s\n' "$tag" "$php_image" "$web_image" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$SECUREFLOW_ETC/deployed"
+printf 'TAG=%s\n%sDEPLOYED_AT=%s\n' "$tag" "$images" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$SECUREFLOW_ETC/deployed"
 
 log "7/8 the timers (scripts/prod/systemd)"
 install -m 644 "$SECUREFLOW_HOME"/scripts/prod/systemd/secureflow-*.service "$SECUREFLOW_HOME"/scripts/prod/systemd/secureflow-*.timer /etc/systemd/system/
