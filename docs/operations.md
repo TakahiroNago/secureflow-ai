@@ -1,7 +1,7 @@
 # SecureFlow AI — 公開環境の運用手順
 
-- 版：v1.1（2026-11-12）
-- 状態：工程5-2（基盤の構築、§6）まで。DNS 切替前の検証（工程5-3）、公開（工程5-4）で追記する。v1.0：工程5-1
+- 版：v1.2（2026-11-29）
+- 状態：工程5-2（基盤の構築、§6）まで。DNS 切替前の検証（工程5-3）、公開（工程5-4）で追記する。v1.2：postgres と egress のイメージを加えて 4 つにした（§2、§3、§4）。v1.0：工程5-1
 - 関連：[architecture.md §4.3](architecture.md)（公開環境のコンテナ構成）／ [security-design.md §22](security-design.md)（移行の前提条件）／ [development-roadmap.md §8](development-roadmap.md)（Phase 5 の工程）
 
 ---
@@ -15,7 +15,7 @@
 | 接続元 IP | nginx が、ALB のサブネット（`TRUSTED_PROXY_CIDR`）からの接続に限って `X-Forwarded-For` を接続元とする。アプリはプロキシを信頼しない（`REMOTE_ADDR` をそのまま使う） | A-2 |
 | DB と Redis | コンテナのまま（EBS、暗号化）。日次の `pg_dump` を S3 へ | 構成 2 |
 | 基盤の定義 | Terraform（`infra/aws/`、§6）。apply は運用者が自分の端末で行い、状態ファイルも端末に置く。秘密情報は Terraform を通さない（`put-secrets.sh`） | 構成 3 |
-| イメージ | タグ `v*` の push で `.github/workflows/release.yml` が 2 つのイメージをビルド・走査・試験し、GHCR（公開）へ push する。配備はダイジェストで固定する | 構成 4 |
+| イメージ | タグ `v*` の push で `.github/workflows/release.yml` が 4 つのイメージ（php、web、postgres、egress）をビルド・走査・試験し、GHCR（公開）へ push する。配備はダイジェストで固定する | 構成 4 |
 | 配備 | 運用者がホストで `scripts/prod/deploy.sh <tag>` を実行する | 構成 5 |
 | 秘密情報 | SSM Parameter Store（SecureString）。`scripts/prod/fetch-env.sh` が `/etc/secureflow/.env`（root のみ）に書く | 構成 6 |
 | AI | `AI_PROVIDER=mock`。`openai` は A-5 の再評価を §6.1 に記すまでアプリが起動を拒否する | 構成 7 |
@@ -29,6 +29,10 @@
 |---|---|---|
 | `ghcr.io/takahironago/secureflow-ai/php:<tag>` | `docker/php/Dockerfile` の `prod` ターゲット | `backend/` を COPY し、`composer install --no-dev`。PCOV なし。`opcache.validate_timestamps=0`。起動時に `secureflow-entrypoint` が環境変数から `config:cache`・`route:cache`・`event:cache` を作ってから本来のコマンドを実行する。healthcheck は `secureflow-healthcheck`（`docker/php/healthcheck-prod.sh`） |
 | `ghcr.io/takahironago/secureflow-ai/web:<tag>` | `docker/nginx/Dockerfile` | node の段階で `npm ci` と `npm run build`、nginx の段階に `dist/`、`default.conf`、snippets（`security-headers.conf` は HSTS 付きの本番版 `docker/nginx/prod/`）、`TRUSTED_PROXY_CIDR` から起動時に描画する `real_ip` の設定 |
+| `ghcr.io/takahironago/secureflow-ai/postgres:<tag>` | `docker/postgres/Dockerfile` | 公式の `postgres` のタグに `apk upgrade` を加えたもの（開発環境と同じ）。プロセス全体が postgres ユーザーで動く。ロールの初期化は `docker/postgres/initdb` をマウントする |
+| `ghcr.io/takahironago/secureflow-ai/egress:<tag>` | `docker/nginx/Dockerfile.base` | 公式の `nginx` のタグに `apk upgrade` を加えたもの（開発環境と同じ）。中継 `ai-egress` の設定 `docker/ai-egress/nginx.conf` はマウントする。release では、この設定が読み込めることを `nginx -t` で確かめる |
+
+4 つとも release で Trivy に合格してから push する。Docker Hub から直接 pull するのは redis だけで、タグで固定している（CI の Trivy の対象）。
 
 `.dockerignore` が `vendor`、`node_modules`、`tests`、`.env*`、`docs`、`scripts` をビルドコンテキストから外す。イメージに `.env` や鍵は入らない（`scripts/test-prod-stack.sh` PROD-01）。
 
@@ -38,7 +42,7 @@
 |---|---|
 | `/opt/secureflow` | リポジトリ。配備したタグをチェックアウトした状態（`compose.prod.yaml` と `scripts/prod/` を使う） |
 | `/etc/secureflow/.env` | 環境変数（`fetch-env.sh` が Parameter Store から書く。root のみ、600） |
-| `/etc/secureflow/images.env` | `SECUREFLOW_PHP_IMAGE` / `SECUREFLOW_WEB_IMAGE`（ダイジェスト固定。`deploy.sh` が書く） |
+| `/etc/secureflow/images.env` | `SECUREFLOW_PHP_IMAGE` / `SECUREFLOW_WEB_IMAGE` / `SECUREFLOW_POSTGRES_IMAGE` / `SECUREFLOW_EGRESS_IMAGE`（ダイジェスト固定。`deploy.sh` が書く。ai-egress を動かさないときも 4 つとも書く） |
 | `/etc/secureflow/deployed`、`deployed.previous` | 配備したタグとダイジェスト。`.previous` は戻し先 |
 | `/var/backups/secureflow` | 直近 3 世代のダンプ（S3 にも保管） |
 
@@ -74,7 +78,7 @@ docker compose --project-directory /opt/secureflow \
 
 1. main の CI が全ジョブ成功であることを確認する。
 2. タグを付けて push する：`git tag v1.0.0 && git push origin v1.0.0`（署名の扱いは開発環境と同じ）。
-3. `Release` ワークフローの成功を待つ。ジョブサマリに 2 つのイメージのダイジェストが出る。
+3. `Release` ワークフローの成功を待つ。ジョブサマリに 4 つのイメージのダイジェストが出る。
 4. ホストで配備する（4.2）。
 
 ### 4.2 配備
@@ -102,7 +106,7 @@ admin は 2 名以上置く（[security-design.md §22 B](security-design.md)、
 sudo bash /opt/secureflow/scripts/prod/deploy.sh --rollback
 ```
 
-`deployed.previous` のタグとダイジェストに戻す。DB には触れない：マイグレーションは前進のみで、戻す必要があるときは 4.5 の復元を別に判断する。
+`deployed.previous` のタグと 4 つのダイジェストに戻す。DB には触れない：マイグレーションは前進のみで、戻す必要があるときは 4.5 の復元を別に判断する。
 
 ### 4.4 確認
 

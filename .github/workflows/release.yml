@@ -1,8 +1,10 @@
 name: Release
 
-# A tag v* on main becomes the two production images in GHCR (docs/operations.md, step 5-1):
-#   ghcr.io/<owner>/secureflow-ai/php:<tag>   docker/php/Dockerfile, target prod
-#   ghcr.io/<owner>/secureflow-ai/web:<tag>   docker/nginx/Dockerfile
+# A tag v* on main becomes the four production images in GHCR (docs/operations.md §2):
+#   ghcr.io/<owner>/secureflow-ai/php:<tag>        docker/php/Dockerfile, target prod
+#   ghcr.io/<owner>/secureflow-ai/web:<tag>        docker/nginx/Dockerfile
+#   ghcr.io/<owner>/secureflow-ai/postgres:<tag>   docker/postgres/Dockerfile
+#   ghcr.io/<owner>/secureflow-ai/egress:<tag>     docker/nginx/Dockerfile.base (the ai-egress relay)
 # They are built here, scanned with Trivy, started as compose.prod.yaml starts them and checked by
 # scripts/test-prod-stack.sh, and only then pushed. The digests are in the job summary: scripts/prod/deploy.sh pins them.
 # No AWS credential is used anywhere in this repository's workflows: the host pulls public images.
@@ -40,17 +42,21 @@ jobs:
           tag=${GITHUB_REF_NAME}
           echo "PHP_IMAGE=$repo/php:$tag" >> "$GITHUB_ENV"
           echo "WEB_IMAGE=$repo/web:$tag" >> "$GITHUB_ENV"
+          echo "POSTGRES_IMAGE=$repo/postgres:$tag" >> "$GITHUB_ENV"
+          echo "EGRESS_IMAGE=$repo/egress:$tag" >> "$GITHUB_ENV"
 
       - name: Build the production images
         run: |
           docker build --target prod -t "$PHP_IMAGE" -f docker/php/Dockerfile .
           docker build -t "$WEB_IMAGE" -f docker/nginx/Dockerfile .
+          docker build -t "$POSTGRES_IMAGE" docker/postgres
+          docker build -t "$EGRESS_IMAGE" -f docker/nginx/Dockerfile.base docker/nginx
 
       # Every image is scanned before the step fails, so one finding does not hide the others (SCA-01).
       - name: Trivy images
         run: |
           failed=""
-          for image in "$PHP_IMAGE" "$WEB_IMAGE"; do
+          for image in "$PHP_IMAGE" "$WEB_IMAGE" "$POSTGRES_IMAGE" "$EGRESS_IMAGE"; do
             echo "::group::$image"
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy":/root/.cache/trivy \
               -v "$PWD/.trivyignore.yaml":/.trivyignore.yaml:ro "$TRIVY_IMAGE" \
@@ -69,10 +75,19 @@ jobs:
           cat >> .env <<EOF
           SECUREFLOW_PHP_IMAGE=$PHP_IMAGE
           SECUREFLOW_WEB_IMAGE=$WEB_IMAGE
+          SECUREFLOW_POSTGRES_IMAGE=$POSTGRES_IMAGE
+          SECUREFLOW_EGRESS_IMAGE=$EGRESS_IMAGE
           PUBLIC_HOST=localhost:8080
           TRUSTED_PROXY_CIDR=127.0.0.1/32
           EOF
           sed -i -e 's/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=secureflow-release/' -e 's|^APP_URL=.*|APP_URL=http://localhost:8080|' -e 's/^APP_ENV=.*/APP_ENV=production/' .env
+
+      # The relay is not started here (profile openai, and no key): its configuration must load in its image, as compose
+      # runs it (the nginx user, read-only, no capability).
+      - name: The relay's configuration loads in the egress image
+        run: |
+          docker run --rm --user 101:101 --read-only --cap-drop ALL --tmpfs /tmp \
+            -v "$PWD/docker/ai-egress/nginx.conf":/etc/nginx/nginx.conf:ro "$EGRESS_IMAGE" nginx -t
 
       - name: Start the production stack
         run: docker compose -f compose.prod.yaml up -d --wait
@@ -98,12 +113,14 @@ jobs:
         run: |
           docker push "$PHP_IMAGE"
           docker push "$WEB_IMAGE"
+          docker push "$POSTGRES_IMAGE"
+          docker push "$EGRESS_IMAGE"
           {
             echo "## Images of $GITHUB_REF_NAME"
             echo
             echo '| image | digest |'
             echo '|---|---|'
-            for image in "$PHP_IMAGE" "$WEB_IMAGE"; do
+            for image in "$PHP_IMAGE" "$WEB_IMAGE" "$POSTGRES_IMAGE" "$EGRESS_IMAGE"; do
               echo "| \`$image\` | \`$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")\` |"
             done
             echo

@@ -3,7 +3,7 @@
 # Reads only: nothing here writes to the database or changes a container (scripts/verify-infra.sh is for development,
 # because it creates and drops objects as the owner).
 #
-#   PROD-C1  every container healthy, the deployed digests are the running ones
+#   PROD-C1  every container healthy, the deployed digests are the running ones, postgres and the relay not as root
 #   PROD-C2  liveness and readiness through nginx, with HSTS and the headers of the design
 #   PROD-C3  nginx is the only published port, on NGINX_BIND:NGINX_PORT, and postgres / redis are not published
 #   PROD-C4  the audit log can be written to, and the chains verify
@@ -27,14 +27,22 @@ fetch() { STATUS=$(curl -s -o "$work/b" -D "$work/h" -w '%{http_code}' --max-tim
 echo "== PROD-C1: containers =="
 unhealthy=$(compose ps --format '{{.Service}} {{.Health}}' | grep -v ' healthy$' || true)
 if [ -z "$unhealthy" ]; then ok "every container is healthy"; else ng "not healthy: $(echo "$unhealthy" | tr '\n' ' ')"; fi
-for service in app worker scheduler; do
-  running=$(docker inspect --format '{{.Image}}' "$(compose ps -q "$service")" 2> /dev/null || true)
-  wanted=$(docker image inspect --format '{{.Id}}' "$(sed -n 's/^SECUREFLOW_PHP_IMAGE=//p' "$IMAGES_FILE")" 2> /dev/null || true)
-  is "$service runs the deployed php image" "$running" "$wanted"
-done
-running=$(docker inspect --format '{{.Image}}' "$(compose ps -q nginx)" 2> /dev/null || true)
-wanted=$(docker image inspect --format '{{.Id}}' "$(sed -n 's/^SECUREFLOW_WEB_IMAGE=//p' "$IMAGES_FILE")" 2> /dev/null || true)
-is "nginx runs the deployed web image" "$running" "$wanted"
+runs_deployed() { # service variable
+  local running wanted
+  running=$(docker inspect --format '{{.Image}}' "$(compose --profile openai ps -q "$1")" 2> /dev/null || true)
+  wanted=$(docker image inspect --format '{{.Id}}' "$(sed -n "s/^$2=//p" "$IMAGES_FILE")" 2> /dev/null || true)
+  if [ -z "$wanted" ]; then ng "$1: the image of $2 in images.env is not on the host"; return; fi
+  is "$1 runs the deployed $(image_name "$2") image" "$running" "$wanted"
+}
+for service in app worker scheduler; do runs_deployed "$service" SECUREFLOW_PHP_IMAGE; done
+runs_deployed nginx SECUREFLOW_WEB_IMAGE
+runs_deployed postgres SECUREFLOW_POSTGRES_IMAGE
+is "postgres runs as the postgres user" "$(compose exec -T postgres id -un 2> /dev/null)" postgres
+# The relay runs only with COMPOSE_PROFILES=openai; when it does, it is the deployed image and not root.
+if [ -n "$(compose --profile openai ps -q ai-egress 2> /dev/null)" ]; then
+  runs_deployed ai-egress SECUREFLOW_EGRESS_IMAGE
+  is "ai-egress runs as uid 101" "$(compose --profile openai exec -T ai-egress id -u 2> /dev/null)" 101
+fi
 
 echo "== PROD-C2: health through nginx =="
 fetch "$BASE/api/health/live"; is "liveness" "$STATUS" 200

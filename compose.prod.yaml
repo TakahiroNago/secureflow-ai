@@ -8,6 +8,9 @@
 #     the image, there is no development dependency, and the caches are built at start from the environment.
 #   - nginx runs SECUREFLOW_WEB_IMAGE (docker/nginx/Dockerfile): the built SPA, HSTS, and the client address taken from
 #     X-Forwarded-For only on a connection from TRUSTED_PROXY_CIDR (the load balancer).
+#   - postgres and ai-egress run SECUREFLOW_POSTGRES_IMAGE and SECUREFLOW_EGRESS_IMAGE: the thin images of compose.yaml
+#     (docker/postgres/Dockerfile, docker/nginx/Dockerfile.base), built, scanned and published by the release workflow
+#     like the two above. redis is the one image pulled from Docker Hub by its tag (scripts/test-prod-stack.sh PROD-06).
 #   - the "web" network is internal too, so app has no route out of the host (threat-model R-32). Only nginx is on
 #     "edge", which publishes port 80 on NGINX_BIND for the load balancer; the security group decides who may connect.
 #   - APP_DEBUG is false whatever .env says, and SANCTUM_STATEFUL_DOMAINS is PUBLIC_HOST alone.
@@ -107,7 +110,8 @@ x-php-service: &php-service
 services:
   postgres:
     <<: *hardening
-    image: postgres:18.7-alpine3.24
+    # docker/postgres/Dockerfile: the official tag, apk upgrade, and the whole process as the postgres user.
+    image: ${SECUREFLOW_POSTGRES_IMAGE:?set SECUREFLOW_POSTGRES_IMAGE in images.env (the image by digest)}
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -244,7 +248,8 @@ services:
   # The worker's only way out, to OpenAI only, and only with COMPOSE_PROFILES=openai. See docker/ai-egress/nginx.conf.
   ai-egress:
     <<: *hardening
-    image: nginx:1.30.8-alpine3.24
+    # docker/nginx/Dockerfile.base. Required even without the profile, so that images.env always names all four.
+    image: ${SECUREFLOW_EGRESS_IMAGE:?set SECUREFLOW_EGRESS_IMAGE in images.env (the image by digest)}
     profiles: [openai]
     user: "101:101"
     read_only: true

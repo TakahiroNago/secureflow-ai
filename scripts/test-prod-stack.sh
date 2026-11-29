@@ -166,6 +166,10 @@ config=$(docker compose --profile tools --profile openai config --format json)
 py() { python3 -c "import json, sys; c = json.load(sys.stdin); $1" <<< "$config"; }
 is "no service mounts code from the host" "$(py 'print(sum(1 for s in c["services"].values() for v in s.get("volumes", []) if v.get("type") == "bind" and "/docker/" not in v["source"]))')" 0
 is "no service builds an image" "$(py 'print(sum(1 for s in c["services"].values() if "build" in s))')" 0
+# Every image of ours comes from images.env (by digest on the host); redis alone is pulled by its tag (security-design §22 C).
+is "only redis names its image in compose.prod.yaml" "$(grep -E '^[[:space:]]+image:' compose.prod.yaml | grep -vc '\${SECUREFLOW_[A-Z]*_IMAGE:?')" 1
+check "that one is redis" "grep -E '^[[:space:]]+image:' compose.prod.yaml | grep -v '\${SECUREFLOW_' | grep -q 'image: redis:'"
+is "postgres runs as the postgres user (docker/postgres/Dockerfile)" "$(docker compose exec -T postgres id -un 2> /dev/null)" postgres
 is "data and web are internal" "$(py 'print(all(c["networks"][n].get("internal") is True for n in ("data", "web")))')" True
 is "edge is not" "$(py 'print(c["networks"]["edge"].get("internal") is not True)')" True
 is "nginx alone publishes a port" "$(py 'print(sorted(n for n, s in c["services"].items() if s.get("ports")))')" "['nginx']"

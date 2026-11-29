@@ -1,7 +1,7 @@
 # SecureFlow AI — アーキテクチャ設計書
 
-- 版：v1.15（2026-11-12）
-- 状態：確定（v1.15：工程5-2。§4.3 にログの形式と基盤、§5 に `infra/aws/`、§11 に `LOG_STDERR_FORMATTER`、§14 に D36 を追加。v1.14：工程5-1。公開環境のコンテナ構成 §4.3、その変数、§12 の構成の決定（EC2 + Compose）、D33〜D35 を反映。v1.13：MVP 完了時点（工程3-6）。内容の変更なし。完成条件は [mvp-completion.md](mvp-completion.md)、公開環境の前提は [security-design.md §22](security-design.md)。v1.12：工程3-3 の自己診断のキューを反映。v1.11：工程2-8 の実接続の条件を反映。v1.10：工程2-6 の実行ジョブと worker のキューを反映。v1.9：工程2-4 の出力検証とプロンプト構築を反映。v1.8：工程2-3 の入力検査の組み込みを反映。v1.7：工程1-6 のキューの方式、時間制限、停滞回収を反映。v1.6：環境変数を Compose からコンテナへ渡す条件を明記。v1.5：工程1-4 の AI の起動条件と再試行を反映。v1.4：工程1-3 の監査ログの判断を反映。v1.3：環境変数と工程1-2 の判断を反映。v1.2：owner 認証情報の範囲と healthcheck を反映。v1.1：Q-D13・Q-PII・D11・Phase 0 追加条件を反映）
+- 版：v1.16（2026-11-29）
+- 状態：確定（v1.16：§4.3 の postgres と ai-egress も GHCR のイメージ（`docker/postgres/Dockerfile`、`docker/nginx/Dockerfile.base`）にし、§11 にその変数を追加。v1.15：工程5-2。§4.3 にログの形式と基盤、§5 に `infra/aws/`、§11 に `LOG_STDERR_FORMATTER`、§14 に D36 を追加。v1.14：工程5-1。公開環境のコンテナ構成 §4.3、その変数、§12 の構成の決定（EC2 + Compose）、D33〜D35 を反映。v1.13：MVP 完了時点（工程3-6）。内容の変更なし。完成条件は [mvp-completion.md](mvp-completion.md)、公開環境の前提は [security-design.md §22](security-design.md)。v1.12：工程3-3 の自己診断のキューを反映。v1.11：工程2-8 の実接続の条件を反映。v1.10：工程2-6 の実行ジョブと worker のキューを反映。v1.9：工程2-4 の出力検証とプロンプト構築を反映。v1.8：工程2-3 の入力検査の組み込みを反映。v1.7：工程1-6 のキューの方式、時間制限、停滞回収を反映。v1.6：環境変数を Compose からコンテナへ渡す条件を明記。v1.5：工程1-4 の AI の起動条件と再試行を反映。v1.4：工程1-3 の監査ログの判断を反映。v1.3：環境変数と工程1-2 の判断を反映。v1.2：owner 認証情報の範囲と healthcheck を反映。v1.1：Q-D13・Q-PII・D11・Phase 0 追加条件を反映）
 - 関連：[database-design.md](database-design.md) / [api-design.md](api-design.md) / [security-design.md](security-design.md) / [threat-model.md](threat-model.md) / [test-strategy.md](test-strategy.md) / [development-roadmap.md](development-roadmap.md)
 
 ---
@@ -109,8 +109,9 @@
 | `nginx` | `ghcr.io/takahironago/secureflow-ai/web:<tag>`（`docker/nginx/Dockerfile`：ビルド済み SPA と設定を同梱） | `${NGINX_BIND}:${NGINX_PORT}`（ALB のターゲット。到達はセキュリティグループで ALB に限る） | HSTS を付ける。`TRUSTED_PROXY_CIDR` からの接続に限り `X-Forwarded-For` を接続元とする（`real_ip`） |
 | `app` / `worker` / `scheduler` | `ghcr.io/takahironago/secureflow-ai/php:<tag>`（`docker/php/Dockerfile` の `prod` ターゲット：`backend/` を同梱、`composer install --no-dev`、PCOV なし） | なし | 起動時に環境変数から `config:cache`・`route:cache`・`event:cache` を作る。`request_terminate_timeout=30s` |
 | `migrate` | 同上（`tools` プロファイル） | なし | owner ロール。`scripts/prod/deploy.sh` がバックアップの後に実行する |
-| `postgres` / `redis` | 開発環境と同じ | なし | 名前付きボリューム（EBS） |
-| `ai-egress` | 開発環境と同じ（`openai` プロファイル） | なし | `AI_PROVIDER=openai` は A-5 の再評価まで起動を拒否する |
+| `postgres` | `ghcr.io/takahironago/secureflow-ai/postgres:<tag>`（`docker/postgres/Dockerfile`：開発環境と同じ薄いイメージ。`apk upgrade`、postgres ユーザーで動く） | なし | 名前付きボリューム（EBS） |
+| `redis` | 開発環境と同じタグ（Docker Hub から pull する唯一のイメージ） | なし | 名前付きボリューム（EBS） |
+| `ai-egress` | `ghcr.io/takahironago/secureflow-ai/egress:<tag>`（`docker/nginx/Dockerfile.base`：開発環境と同じ薄いイメージ。`openai` プロファイル） | なし | `AI_PROVIDER=openai` は A-5 の再評価まで起動を拒否する |
 
 - `frontend`（Vite）と `test` はない。`APP_DEBUG` は `.env` の値に関わらず `false`、`SANCTUM_STATEFUL_DOMAINS` は `PUBLIC_HOST` のみ。
 - アプリはプロキシを信頼しない（`$request->ip()` は `REMOTE_ADDR`）。接続元の判定は nginx が一箇所で行い、`X-Forwarded-For` の信頼範囲は `TRUSTED_PROXY_CIDR` だけである。値がなければ nginx は起動しない。絶対 URL は `APP_URL` が https のとき https で生成する。
@@ -341,7 +342,7 @@ Draft ──submit──▶ Pending ──approve──▶ Approved ──execut
 | `PASSWORD_PENDING_REDIS_TIMEOUT_MS` / `PASSWORD_PENDING_REDIS_READ_TIMEOUT_MS` / `PASSWORD_PENDING_TTL_MARGIN_SECONDS` | パスワード変更の保留の指紋の書き込みの全体の期限（条件付きで確定。単調増加時計で判定し、超過は成功扱いにせずロールバックする）、読み取りのタイムアウト、キーの有効期限の余裕（工程1-3。[security-design.md §16.5.5](security-design.md)） | 1000 / 900 / 300 |
 | `LOG_AGGREGATION_INTERVAL_SECONDS` | 障害中のログの集約の間隔（工程1-3。暫定値。[security-design.md §16.5.7](security-design.md)） | 60 |
 | `REDIS_TIMEOUT` / `REDIS_READ_TIMEOUT` / `REDIS_MAX_RETRIES` | Redis の接続・読み取りのタイムアウトと再試行。障害中の待ち時間を決める（暫定値。AUDIT-LOAD-01 で確認） | 2 / 2 / 3 |
-| `SECUREFLOW_PHP_IMAGE` / `SECUREFLOW_WEB_IMAGE` | 公開環境のみ（`compose.prod.yaml`）。配備するイメージ（ダイジェスト固定。`scripts/prod/deploy.sh` が `images.env` に書く） | 必須 |
+| `SECUREFLOW_PHP_IMAGE` / `SECUREFLOW_WEB_IMAGE` / `SECUREFLOW_POSTGRES_IMAGE` / `SECUREFLOW_EGRESS_IMAGE` | 公開環境のみ（`compose.prod.yaml`）。配備する 4 つのイメージ（ダイジェスト固定。`scripts/prod/deploy.sh` が `images.env` に書く） | 必須 |
 | `PUBLIC_HOST` | 公開環境のみ。公開ホスト名（`SANCTUM_STATEFUL_DOMAINS` になる。ポートなし） | 必須 |
 | `TRUSTED_PROXY_CIDR` | 公開環境のみ。`X-Forwarded-For` を信頼する接続元（ALB のサブネット）。nginx の `real_ip` に渡る。アプリには渡らない | 必須 |
 | `NGINX_BIND` | 公開環境のみ。nginx を公開するホストのアドレス（ALB のターゲット） | `127.0.0.1` |
@@ -411,7 +412,7 @@ Draft ──submit──▶ Pending ──approve──▶ Approved ──execut
 | D30 | 障害中のログは Redis に依存しないローカルの状態で、発生・継続・復旧に集約する。MVP の集約はコンテナの中に限定し、コンテナ間で共有しない（[security-design.md §16.5.7](security-design.md)） | 2026-11-04 |
 | D31 | `permanent_config` の Audit unavailable の間は readiness を 200 とする。`storage_scope=db_suspected` の間は readiness を 503、liveness を 200 とし、readiness の 503 で自動再起動しない。監査の障害は `audit.unavailable` のゲージ、状態の変化のログ、`audit:status` で検知し、ログの基盤とアラートの接続を公開環境の前提条件とする（[security-design.md §16.5.1・§16.5.3](security-design.md)） | 2026-11-04 |
 | D32 | 行ロックの中の Redis の書き込みは、生のクライアント（`command()` の禁止）、`max_retries=0`、`read_timeout=0.9秒`、ロックの前の `PING` と同一接続の再利用、単調増加時計による全体の期限（1秒）を条件とする。超過は成功扱いにせずロールバックして 503 とする。DB を正とする。WAL 領域の枯渇は `server_panic` として DB unavailable の経路で扱う（[security-design.md §16.5.1・§16.5.5](security-design.md)） | 2026-11-04 |
-| D33 | 公開環境は AWS 東京の EC2 1 台 + `compose.prod.yaml`（CI がビルドした 2 つのイメージ、バインドマウントなし）、ALB + ACM で TLS 終端、EC2 に公開ポートなし（SSM Session Manager のみ）、PostgreSQL と Redis はコンテナのまま、Terraform（`infra/aws/`）は運用者が自分の端末で apply、イメージは GHCR（公開）にタグで push しダイジェストで配備、秘密情報は SSM Parameter Store、ログは CloudWatch Logs（JSON 行の `context.metric` などのフィルタ。D36）、通知は SNS のメール（[operations.md](operations.md)） | 2026-11-12 |
+| D33 | 公開環境は AWS 東京の EC2 1 台 + `compose.prod.yaml`（CI がビルドしたイメージ、バインドマウントなし。工程5-1 では php と web の 2 つ、2026-11-29 に postgres と egress を加えて 4 つ）、ALB + ACM で TLS 終端、EC2 に公開ポートなし（SSM Session Manager のみ）、PostgreSQL と Redis はコンテナのまま、Terraform（`infra/aws/`）は運用者が自分の端末で apply、イメージは GHCR（公開）にタグで push しダイジェストで配備、秘密情報は SSM Parameter Store、ログは CloudWatch Logs（JSON 行の `context.metric` などのフィルタ。D36）、通知は SNS のメール（[operations.md](operations.md)） | 2026-11-12 |
 | D34 | 接続元 IP の信頼境界は nginx とする：`TRUSTED_PROXY_CIDR` からの接続に限り `X-Forwarded-For` を接続元とし（`real_ip`）、アプリはプロキシを信頼しない（AUTH-RATE-01 の挙動を維持）。ワーカーの枯渇は php-fpm の `request_terminate_timeout=30s` と空きワーカーを見る healthcheck で対策し、unhealthy で自動再起動しない。`mock` は本番相当の環境でも起動でき、`openai` は A-5 の再評価（工程5-5）まで拒否する | 2026-11-12 |
 | D35 | 監査ログのアンカーは日次に `audit:head` を S3 へ保管し、前回のヘッドで `audit:verify --anchor` を実行する。バックアップは日次の `pg_dump` を S3 へ。いずれも失敗をメトリクスにしてアラームにする。配備は運用者がホストで `scripts/prod/deploy.sh` を実行し、戻しは前回のダイジェストへ（DB は前進のみ） | 2026-11-12 |
 | D36 | 公開環境の基盤（工程5-2、`infra/aws/`）：NAT ゲートウェイと VPC エンドポイントは置かず、EC2 はパブリックサブネットで受信ポートなし（送信は 80/443 と DNS のみ）。データ用ボリュームをルートと分けて `/var/lib/docker` に置き、インスタンスの入れ替えで DB が残るようにする。IMDSv2 のホップ数 1 でコンテナからインスタンスの資格情報に届かせない。ALB は公開ホスト名以外に 421 を返す。秘密情報は Terraform を通さず `put-secrets.sh` で登録し、状態ファイルに残さない。ホストのロールに `AmazonSSMManagedInstanceCore` を使わず必要な操作だけを許す。アプリのログは JSON 行にし、CloudWatch のフィルタが項目で選ぶ。`audit.unavailable` の行がないこと自体も発報する。鍵は 1 つの CMK | 2026-11-12 |
