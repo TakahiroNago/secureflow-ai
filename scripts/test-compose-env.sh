@@ -125,7 +125,17 @@ tools = rendered({'COMPOSE_PROFILES': 'tools', 'AI_PROVIDER': 'openai', 'OPENAI_
 environment = tools['test']['environment']
 if environment.get('AI_PROVIDER') != 'mock' or environment.get('OPENAI_API_KEY'):
     fails.append('test must have the mock and no key, whatever .env says')
-conf = subprocess.run(['docker', 'run', '--rm', '-v', os.getcwd() + '/docker/ai-egress/nginx.conf:/etc/nginx/nginx.conf:ro', relay['image'] if relay else 'nginx', 'nginx', '-t'],
+# The relay's image is built by compose (docker/nginx/Dockerfile.base). Built here without a tag and run by its id, so
+# the check needs no earlier build and never replaces the image of a running stack that shares the project name.
+relay_image = 'nginx'
+if relay:
+    build = relay['build']
+    built = subprocess.run(['docker', 'build', '-q', '-f', os.path.join(build['context'], build.get('dockerfile', 'Dockerfile')), build['context']],
+                           capture_output=True, text=True)
+    if built.returncode != 0:
+        fails.append('the relay image does not build: ' + built.stderr[-200:])
+    relay_image = built.stdout.strip() or relay_image
+conf = subprocess.run(['docker', 'run', '--rm', '-v', os.getcwd() + '/docker/ai-egress/nginx.conf:/etc/nginx/nginx.conf:ro', relay_image, 'nginx', '-t'],
                       capture_output=True, text=True)
 if conf.returncode != 0:
     fails.append('docker/ai-egress/nginx.conf does not load: ' + conf.stderr[-200:])

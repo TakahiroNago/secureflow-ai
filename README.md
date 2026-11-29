@@ -54,16 +54,16 @@ compose.yaml       開発環境／ compose.prod.yaml  公開環境（CI がビ�
 
 ## 採用バージョン
 
-実際に採用し、固定しているバージョンです（MVP 完了時点の 2026-11-08 に lock ファイル・`compose.yaml`・CI の値と照合）。
+実際に採用し、固定しているバージョンです（MVP 完了時点の 2026-11-08 に lock ファイル・`compose.yaml`・CI の値と照合。コンテナの行は 2026-11-28 に更新）。
 
 | 分類 | コンポーネント | バージョン | 固定箇所 |
 |---|---|---|---|
-| コンテナ | PHP (fpm, Alpine) | 8.4.27（alpine3.24） | `docker/php/Dockerfile` |
+| コンテナ | PHP (fpm, Alpine) | 8.4.28（alpine3.24） | `docker/php/Dockerfile` |
 | | Composer | 2.11.1 | `docker/php/Dockerfile` |
 | | phpredis / PCOV | 6.3.0 / 1.0.12 | `docker/php/Dockerfile` |
-| | PostgreSQL | 18.6（alpine3.24） | `compose.yaml` |
+| | PostgreSQL | 18.7（alpine3.24） | `docker/postgres/Dockerfile` / `compose.prod.yaml` |
 | | Redis | 8.10.3（alpine3.23） | `compose.yaml` |
-| | nginx | 1.30.6（alpine3.24、stable 系） | `compose.yaml` |
+| | nginx | 1.30.8（alpine3.24、stable 系） | `docker/nginx/Dockerfile.base` / `docker/nginx/Dockerfile` / `compose.prod.yaml` |
 | | Node.js | 24.22.2（alpine3.24、LTS） | `compose.yaml` / CI |
 | バックエンド | Laravel Framework | 13.39.0 | `backend/composer.lock` |
 | | Laravel Sanctum | 4.3.3 | 同上 |

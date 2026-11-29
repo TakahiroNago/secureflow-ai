@@ -6,7 +6,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 CHECK=scripts/check-published-ports.sh
-IMAGE=nginx:1.30.6-alpine3.24 # the pinned compose image; EXPOSEs 80
+IMAGE=nginx:1.30.8-alpine3.24 # the pinned base of the compose nginx image (docker/nginx/Dockerfile.base); EXPOSEs 80
 PREFIX="sf-port-policy-$$"
 
 pass=0; fail=0; skip=0

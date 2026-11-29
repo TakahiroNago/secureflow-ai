@@ -399,15 +399,16 @@ jobs:
       - name: Create CI-only .env (random throwaway secrets)
         run: bash scripts/init-env.sh
 
-      - name: Build PHP image
-        run: docker compose build app
+      # Every image compose builds (php, postgres, nginx; ai-egress shares the nginx one), so the scan below sees them.
+      - name: Build the compose images
+        run: docker compose --profile openai --profile tools build
 
       - name: Build the production images
         run: |
           docker build --target prod -t secureflow-php:prod -f docker/php/Dockerfile .
           docker build -t secureflow-web:prod -f docker/nginx/Dockerfile .
 
-      # The PHP image, the two production images and every pinned image compose uses, profiles included (SCA-01).
+      # The images compose builds, the two production images and every pinned image compose pulls, profiles included (SCA-01).
       # Every image is scanned before the step fails, so one finding does not hide the others.
       - name: Trivy images
         run: |
