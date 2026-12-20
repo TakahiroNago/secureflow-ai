@@ -62,9 +62,9 @@ compose.yaml       開発環境／ compose.prod.yaml  公開環境（CI がビ�
 | | Composer | 2.11.1 | `docker/php/Dockerfile` |
 | | phpredis / PCOV | 6.3.0 / 1.0.12 | `docker/php/Dockerfile` |
 | | PostgreSQL | 18.7（alpine3.24） | `docker/postgres/Dockerfile`（本番も同じイメージ） |
-| | Redis | 8.10.3（alpine3.23） | `compose.yaml` |
+| | Redis | 8.10.5（alpine3.23） | `compose.yaml` |
 | | nginx | 1.30.8（alpine3.24、stable 系） | `docker/nginx/Dockerfile.base`（ai-egress も） / `docker/nginx/Dockerfile` |
-| | Node.js | 24.22.2（alpine3.24、LTS） | `compose.yaml` / CI |
+| | Node.js | 24.24.0（alpine3.25、LTS） | `compose.yaml` / CI |
 | バックエンド | Laravel Framework | 13.39.0 | `backend/composer.lock` |
 | | Laravel Sanctum | 4.3.3 | 同上 |
 | | Pest / PHPUnit | 4.7.8 / 12.5.33 | 同上 |

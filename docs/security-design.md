@@ -1508,7 +1508,7 @@ MVP は開発環境（ローカルの Docker Compose、`127.0.0.1` のみ、HTTP
 
 ### C. 期限のある項目
 
-- `.trivyignore.yaml` の例外（node イメージ同梱の npm、postgres イメージの gosu）は 2026-12-07 に期限が切れる。それまでに新しいイメージのタグを確認して更新する（[test-strategy.md §31](test-strategy.md)）。
+- `.trivyignore.yaml` の例外（node イメージ同梱の npm の tar、node と redis のイメージの busybox）は 2027-01-20 に期限が切れる。それまでに新しいイメージのタグを確認して更新する（[test-strategy.md §31](test-strategy.md)）。2026-12-20 の見直しで、node を 24.24.0（alpine3.25）、redis を 8.10.5 に上げ、postgres のイメージから gosu を削除したため、npm の brace-expansion・undici、OpenSSL、gosu の例外は削除した。
 - **工程5-1（2026-11-12）で追加した Alpine パッケージの例外は 2026-11-28 に削除した。** 新しいタグ（`nginx:1.30.8-alpine3.24`、`postgres:18.7-alpine3.24`）でも libxml2 の修正版（2.13.9-r5）が入っていなかったため、開発環境と CI の postgres と nginx（ai-egress を含む）は、タグに `apk upgrade` だけを加える薄い Dockerfile（`docker/postgres/Dockerfile`、`docker/nginx/Dockerfile.base`）からビルドする。php のイメージも `apk upgrade` を行う。CI はこれらをビルドしてから Trivy で検査する。どちらの薄いイメージもプロセス全体を root 以外で動かす（postgres は `USER postgres` で、公式の entrypoint の chown と gosu を通らない。開発環境の nginx は本番の web イメージと同じく nginx ユーザーで動き、80 番は `ip_unprivileged_port_start` の sysctl で待ち受ける）。
 - **本番の postgres と ai-egress（2026-11-29 に解消）：** 開発環境と同じ薄いイメージを release.yml がビルドし、Trivy に合格してから GHCR（`postgres`、`egress`）に公開する。`deploy.sh` は php・web と合わせて 4 つを digest で固定し（`images.env`、`deployed`、戻しも 4 つ）、`check.sh` の PROD-C1 は実行中のイメージが配備した digest であること、postgres が postgres ユーザーで、ai-egress が uid 101 で動くことを確かめる。Docker Hub から直接 pull するのは redis だけで、タグで固定し、CI の Trivy で検査している（digest では固定しない。2026-11-29 の判断）。
 - 実モデルの挙動は予告なく変わりうるため、モデルやプロンプトを変えたら `ai:evaluate` で再評価する（R-26、[test-strategy.md §34](test-strategy.md)）。

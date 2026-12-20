@@ -1,7 +1,7 @@
 # SecureFlow AI — production web image: the built SPA and the nginx configuration in the image, no bind mount.
 # Versions are pinned; see README "採用バージョン". Built by CI (.github/workflows/release.yml) and run by compose.prod.yaml.
 
-FROM node:24.22.2-alpine3.24 AS build
+FROM node:24.24.0-alpine3.25 AS build
 WORKDIR /app
 ENV npm_config_update_notifier=false npm_config_fund=false
 COPY frontend/package.json frontend/package-lock.json ./

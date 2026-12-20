@@ -140,7 +140,7 @@ services:
 
   redis:
     <<: *hardening
-    image: redis:8.10.3-alpine3.23
+    image: redis:8.10.5-alpine3.23
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?}
     # The password is written to a tmpfs config file instead of the command line,

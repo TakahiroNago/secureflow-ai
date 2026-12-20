@@ -139,7 +139,7 @@ services:
 
   redis:
     <<: *hardening
-    image: redis:8.10.3-alpine3.23
+    image: redis:8.10.5-alpine3.23
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?}
     # The password is written to a tmpfs config file instead of the command line,
@@ -288,7 +288,7 @@ services:
   # Vite dev server (hot reload). Proxies /api and /sanctum to nginx (same-origin).
   frontend:
     <<: *hardening
-    image: node:24.22.2-alpine3.24
+    image: node:24.24.0-alpine3.25
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     working_dir: /app
     environment:
